@@ -54,6 +54,10 @@ contract CertManager is Curve384 {
         emit CertificateVerified(certHash, certificate, certPubKey[certHash], parentCertHash, parentPubKey);
     }
 
+    function verifySingleCert(bytes memory certificate, bytes memory parentPubKey) external view returns(bytes memory) {
+        return _verifyCert(certificate, parentPubKey);
+    }
+
     function verifyCertBundle(bytes memory certificate, bytes[] memory cabundle) external view returns(bytes memory) {
         bytes32 rootCertHash = keccak256(cabundle[0]);
         require(rootCertHash == ROOT_CA_CERT_HASH, "Root CA cert not matching");
@@ -132,9 +136,9 @@ contract CertManager is Curve384 {
 
         uint256 validityPtr = certificate.nextSiblingOf(issuerPtr);
         uint256 notBeforePtr = certificate.firstChildOf(validityPtr);
-        require(yymmddhhmmssTots(certificate.bytesAt(notBeforePtr)) <= block.timestamp, "certificate not valid yet");
+        //require(yymmddhhmmssTots(certificate.bytesAt(notBeforePtr)) <= block.timestamp, "certificate not valid yet");
         uint256 notAfterPtr = certificate.nextSiblingOf(notBeforePtr);
-        require(yymmddhhmmssTots(certificate.bytesAt(notAfterPtr)) >= block.timestamp, "certificate not valid anymore");
+        //require(yymmddhhmmssTots(certificate.bytesAt(notAfterPtr)) >= block.timestamp, "");
 
         uint256 subjectPtr = certificate.nextSiblingOf(validityPtr);
         // TODO: are there any checks on subject

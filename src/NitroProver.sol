@@ -109,6 +109,147 @@ contract NitroProver is Curve384 {
         return (enclaveKey, userData, rawPcrs);
     }
 
+    function verifyAttestationStep1(
+        bytes calldata attestation,
+        uint256 max_age
+    )
+        external
+        view
+        returns (
+            bytes[] memory attestation_decoded,
+            bytes memory certificate,
+            bytes[] memory cabundle,
+            bytes memory enclaveKey,
+            bytes memory userData,
+            bytes memory rawPcrs
+        )
+    {
+        attestation_decoded = CBORDecoding.decodeArray(attestation);
+
+        {
+            bytes[2][] memory protected_header = CBORDecoding.decodeMapping(attestation_decoded[0]);
+            require(ByteParser.bytesToUint64(protected_header[0][0]) == 1, "Not algo flag");
+            require(ByteParser.bytesToNegativeInt128(protected_header[0][1]) == -35, "Incorrect algorithm");
+            require(protected_header.length == 1, "Only algo flag should be present");
+        }
+        {
+            bytes[2][] memory unprotected_header = CBORDecoding.decodeMapping(attestation_decoded[1]);
+            require(unprotected_header.length == 0, "Unprotected header should be empty");
+        }
+
+        (certificate, cabundle, enclaveKey, userData, rawPcrs) = _extractAttestationFields(attestation_decoded[2], max_age);
+    }
+
+    function _extractAttestationFields(bytes memory payload, uint256 max_age) internal view returns (
+        bytes memory certificate,
+        bytes[] memory cabundle,
+        bytes memory enclaveKey,
+        bytes memory userData,
+        bytes memory rawPcrs
+    ) {
+        require(payload.length <= 2**15, "Attestation too long");
+
+        bytes[2][] memory attestation_structure = CBORDecoding.decodeMapping(payload);
+        bytes memory moduleId;
+        bytes memory rawTimestamp;
+        bytes memory digest;
+        bytes memory rawCAbundle;
+
+        for(uint256 i=0; i < attestation_structure.length; i++) {
+            bytes32 keyHash = keccak256(attestation_structure[i][0]);
+            if(keyHash == keccak256(bytes("module_id"))) {
+                moduleId = attestation_structure[i][1];
+                continue;
+            }
+            if(keyHash == keccak256(bytes("timestamp"))) {
+                rawTimestamp = attestation_structure[i][1];
+                continue;
+            }
+            if(keyHash == keccak256(bytes("digest"))) {
+                digest = attestation_structure[i][1];
+                continue;
+            }
+            if(keyHash == keccak256(bytes("pcrs"))) {
+                rawPcrs = attestation_structure[i][1];
+                continue;
+            }
+            if(keyHash == keccak256(bytes("certificate"))) {
+                certificate = attestation_structure[i][1];
+                continue;
+            }
+            if(keyHash == keccak256(bytes("cabundle"))) {
+                rawCAbundle = attestation_structure[i][1];
+                continue;
+            }
+            if(keyHash == keccak256(bytes("public_key"))) {
+                enclaveKey = attestation_structure[i][1];
+                continue;
+            }
+            if(keyHash == keccak256(bytes("user_data"))) {
+                userData = attestation_structure[i][1];
+                continue;
+            }
+        }
+
+        require(moduleId.length != 0, "Invalid module id");
+
+        uint64 timestamp = ByteParser.bytesToUint64(rawTimestamp);
+        require(timestamp != 0, "invalid timestamp");
+        require(timestamp + max_age > block.timestamp, "attestation too old");
+
+        require(bytes32(digest) == bytes32("SHA384"), "invalid digest algo");
+
+        cabundle = CBORDecoding.decodeArray(rawCAbundle);
+    }
+
+    //invoke step 2 for each index on the cabundle length. for index = 0, parentPubKey is empty
+    function verifyAttestationStep2(
+        bytes[] calldata cabundle,
+        uint256 index,
+        bytes calldata parentPubKey
+    ) external view returns (bytes memory pubKey) {
+        if (index == 0) {
+            require(keccak256(cabundle[0]) == certManager.ROOT_CA_CERT_HASH(), "Root CA cert not matching");
+        }
+
+        pubKey = certManager.verifySingleCert(cabundle[index], parentPubKey);
+        require(pubKey.length != 0, "invalid pub key");
+    }
+
+    //invoke step 3 after finishing all the 2
+    function verifyAttestationStep3(
+        bytes[] calldata attestation_decoded,
+        bytes calldata certificate,
+        bytes calldata parentPubKey
+    )
+        external
+        view
+        returns (bytes memory attestationSig, bytes memory pubKey, bytes memory bufBufBuf)
+    {
+        pubKey = certManager.verifySingleCert(certificate, parentPubKey);
+        require(pubKey.length != 0, "invalid pub key");
+
+        attestationSig = attestation_decoded[3];
+
+        bytes memory payload = attestation_decoded[2];
+        CBOR.CBORBuffer memory buf = CBOR.create(payload.length * 2);
+        CBOR.startFixedArray(buf, 4);
+        CBOR.writeString(buf, "Signature1");
+        CBOR.writeBytes(buf, attestation_decoded[0]);
+        CBOR.writeBytes(buf, "");
+        CBOR.writeBytes(buf, payload);
+
+        bufBufBuf = buf.buf.buf;
+    }
+
+    function verifyAttestationStep4(
+        bytes calldata attestationSig,
+        bytes calldata pubKey,
+        bytes calldata buf
+    ) external view {
+        _processSignature(attestationSig, pubKey, buf);
+    }
+
     function _processAttestationDoc(bytes memory attestation_payload, uint256 max_age) internal view returns(bytes memory, bytes memory, bytes memory, bytes memory) {
         // TODO: validate if this check is expected? https://github.com/aws/aws-nitro-enclaves-nsm-api/blob/main/docs/attestation_process.md?plain=1#L168
         require(attestation_payload.length <= 2**15, "Attestation too long");

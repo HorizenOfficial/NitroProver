@@ -1,0 +1,17 @@
+{
+  "lib/P384": {
+    "rev": "ad51e2115e39ee57bca3374f016ec563159c111d"
+  },
+  "lib/SolSha2Ext": {
+    "rev": "c4de7378c0f46a5f849cf158cc75f0d7cde1d50b"
+  },
+  "lib/buffer": {
+    "rev": "82cc81935de1d1a82e021cf1030d902c5248982b"
+  },
+  "lib/forge-std": {
+    "rev": "bb4ceea94d6f10eeb5b41dc2391c6c8bf8e734ef"
+  },
+  "lib/solidity-cbor": {
+    "rev": "f973dbcd040f35385115674d0a7eaea57709081f"
+  }
+}
